@@ -1,0 +1,50 @@
+name: Sync upstream + Safari icon
+
+on:
+  schedule:
+    - cron: '0 */6 * * *'   # every 6 hours
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: sync-upstream
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          submodules: false
+
+      - name: Sync if upstream changed
+        run: |
+          set -euo pipefail
+          git fetch --depth 1 --no-recurse-submodules https://github.com/minh-ton/reynard-browser.git main
+          NEW=$(git rev-parse FETCH_HEAD)
+          OLD=$(cat .safari-icon/UPSTREAM_SHA 2>/dev/null || true)
+          if [ "$NEW" = "$OLD" ]; then
+            echo "Already at upstream $NEW"; exit 0
+          fi
+          export GIT_INDEX_FILE="$RUNNER_TEMP/index"
+          # Start from upstream's tree (keeps submodule links), drop upstream's workflows.
+          git read-tree FETCH_HEAD
+          git rm -r --cached -q --ignore-unmatch .github/workflows
+          # Bring back our own files from the current main.
+          git ls-tree -r HEAD -- .github/workflows .safari-icon README.safari-icon.md | git update-index --index-info
+          # Safari icon into the asset catalog (light, dark, tinted).
+          ICON=$(git rev-parse HEAD:.safari-icon/icon-1024.png)
+          for f in icon.png icon-dark.png icon-tint.png; do
+            git update-index --add --cacheinfo "100644,$ICON,browser/Reynard/Resources/Assets.xcassets/AppIcon.appiconset/$f"
+          done
+          SHA_BLOB=$(echo "$NEW" | git hash-object -w --stdin)
+          git update-index --add --cacheinfo "100644,$SHA_BLOB,.safari-icon/UPSTREAM_SHA"
+          TREE=$(git write-tree)
+          SUBJECT=$(git log -1 --format=%s FETCH_HEAD)
+          export GIT_AUTHOR_NAME="github-actions[bot]" GIT_COMMITTER_NAME="github-actions[bot]"
+          export GIT_AUTHOR_EMAIL="41898299+github-actions[bot]@users.noreply.github.com" GIT_COMMITTER_EMAIL="$GIT_AUTHOR_EMAIL"
+          COMMIT=$(git commit-tree "$TREE" -p HEAD -m "Sync upstream ${NEW:0:7}: ${SUBJECT}" -m "https://github.com/minh-ton/reynard-browser/commit/${NEW}")
+          git push origin "$COMMIT:refs/heads/main"
+          echo "Synced to upstream $NEW"
