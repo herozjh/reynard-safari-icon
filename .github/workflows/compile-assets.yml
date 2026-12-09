@@ -1,0 +1,37 @@
+name: Compile asset catalog (manual only)
+
+# Manual only: compiles browser/Reynard/Resources/Assets.xcassets (with the Safari icon)
+# into Assets.car + AppIcon PNGs for repacking a TrollStore tipa. Builds no app, publishes nothing.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  actool:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+          submodules: false
+      - name: actool
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          xcrun actool browser/Reynard/Resources/Assets.xcassets \
+            --compile out \
+            --platform iphoneos \
+            --minimum-deployment-target 13.0 \
+            --target-device iphone --target-device ipad \
+            --app-icon AppIcon \
+            --accent-color AccentColor \
+            --output-partial-info-plist out/assetcatalog_generated_info.plist \
+            --output-format human-readable-text --notices --warnings --errors
+          ls -la out
+          xcrun assetutil --info out/Assets.car > out/assets-info.json || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: compiled-assets
+          path: out/
